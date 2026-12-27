@@ -9,7 +9,7 @@ export const flat = (name, preamp = 0) => {
 
 export class SimDx5ii {
   constructor(presets = [flat('Harman', -6), flat('Dynamic', -3)]) {
-    Object.assign(this, { blocks: presets.map(encodeBlock), active: 1, enabled: true, meta: [0x100, 0, 0], scratch: encodeBlock(flat('scratch')), out: [], sent: [], download: [], closed: false });
+    Object.assign(this, { blocks: presets.map(encodeBlock), active: 1, enabled: true, volume: 80, step: 0, lineMode: 0, meta: [0x100, 0, 0], scratch: encodeBlock(flat('scratch')), out: [], sent: [], download: [], closed: false });
   }
   push(cmd, words) { words.forEach((w, i) => this.out.push(buildFrame(cmd, w, W, words.length, words.length === 1 ? 1 : i))); }
   async read() { return this.out.shift(); }
@@ -22,7 +22,9 @@ export class SimDx5ii {
     this.push(0x7130, [1, 2]); // the real amp sends VU data all the time
     if (cmd === CMD.SETTINGS) {
       this.settingsRead = true;
-      this.push(cmd, Array(52).fill(0));
+      const w = Array(52).fill(0);
+      [w[9], w[32], w[19]] = [this.volume, this.step, this.lineMode];
+      this.push(cmd, w);
       this.push(CMD.PEQ_STATE, [this.enabled ? 1 : 0]);
     } else if (cmd === CMD.UPLOAD) {
       if (!this.settingsRead) return;
@@ -35,6 +37,9 @@ export class SimDx5ii {
       this.select(data);
     } else if (cmd === CMD.PEQ_STATE) {
       this.enabled = data !== 0;
+    } else if (cmd === CMD.VOLUME) {
+      this.volume = data;
+      this.volumes = [...(this.volumes ?? []), [data, this.active]];
     } else if (cmd === CMD.DELETE) {
       this.blocks.splice(data, 1);
       this.select(0);

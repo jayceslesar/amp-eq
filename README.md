@@ -4,7 +4,7 @@ Inspect, change and reset the parametric EQ inside headphone amps and DACs, from
 
 The EQ runs on the amp itself, so it works with every app, including ones in exclusive mode.
 
-> **Status: early.** On a real DX5 II (firmware 2.63), reading, backing up, adding a preset, switching presets and turning EQ on all work. Turning EQ off, overwriting, deleting, restoring and previews have only been tested against a simulated amp. The protocol comes from [Topping-DX5II-cli](https://github.com/topkie/Topping-DX5II-cli). Turn the volume down before your first write.
+> **Status: early.** On a real DX5 II (firmware 2.63), reading, backing up, adding a preset, switching presets, turning EQ on, volume and loudness matching all work. Turning EQ off, overwriting, deleting, restoring and previews have only been tested against a simulated amp. The protocol comes from [Topping-DX5II-cli](https://github.com/topkie/Topping-DX5II-cli). Turn the volume down before your first write.
 
 | Interface | Amp | Needs |
 |---|---|---|
@@ -29,11 +29,17 @@ node src/cli.js detect
 node src/cli.js inspect
 node src/cli.js write "Porta Pro" --saved porta-pro-light --activate
 node src/cli.js on
+node src/cli.js volume --to=-40
+node src/cli.js select "Porta Pro" --match
 node src/cli.js backup
 node src/cli.js restore <backup file>
 ```
 
 `--help` lists everything. `--read-only` refuses anything that would change the amp. `-i virtual` tries a command without hardware, though the virtual amp forgets everything when the command ends.
+
+### Comparing EQs fairly
+
+Louder nearly always sounds better, so `--match` moves the volume when you switch to cancel out the difference. The amount is estimated from the two EQ curves with BS.1770 loudness weighting and a music-like spectrum, then rounded to the amp's volume steps. Expect it to be within about 1 dB, depending on the music.
 
 ## MCP server
 
@@ -58,6 +64,7 @@ EQs are plain [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) te
 - Every write, delete and restore backs up the amp's presets to `~/.amp-eq/backups` first, then reads the result back.
 - EQs whose preamp doesn't cover their boosts are refused, because they can clip.
 - Existing presets are only replaced with `--overwrite`.
+- Volume goes up by at most 3 dB per command, and never above -10 dB. Set `AMP_EQ_MAX_VOLUME` to change that ceiling. Loudness matching can raise it further in one go, but not past the ceiling.
 - The DX5 II driver has an allowlist of commands. Factory reset and firmware mode are not on it.
 
 Close Topping Tune and any Topping Home tab while using this. Two programs talking to the amp at once confuse each other.

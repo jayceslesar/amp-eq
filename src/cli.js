@@ -13,8 +13,11 @@ Inspect
   show <preset>              Print a preset as Equalizer APO text
 Modify
   write <preset> <EQ>        Store an EQ in a preset  [--overwrite] [--activate]
-  select <preset>            Switch preset
-  on | off                   Turn the EQ on or off
+  select <preset> [--match]  Switch preset. --match keeps the loudness the same
+  on | off [--match]         Turn the EQ on or off
+  volume                     Show the volume
+  volume --to=<dB>           Set it, e.g. --to=-40
+  up <dB> | down <dB>        Change it (at most 3 dB up at a time)
   delete <preset> --yes
   extra <name> [EQ]          Device-specific features, listed by inspect
 Reset
@@ -35,15 +38,20 @@ Amp options
   -i, --interface <name>     topping-dx5ii, virtual (default: the connected amp)
   -c, --channel <id>         Which one, if there are several
   --read-only                Refuse anything that changes the amp
-AMP_EQ_INTERFACE, AMP_EQ_CHANNEL and AMP_EQ_HOME set defaults.`;
+AMP_EQ_INTERFACE, AMP_EQ_CHANNEL and AMP_EQ_HOME set defaults.
+AMP_EQ_MAX_VOLUME is the loudest it may set, in dB (default -10).`;
 
 const flag = { type: 'boolean' }, text = { type: 'string' };
+const number = (s) => {
+  if (!/^-?\d+(\.\d+)?$/.test(s)) throw new AmpError(`"${s}" is not a number of dB`);
+  return Number(s);
+};
 async function main() {
   const { values: o, positionals: [cmd, ...args] } = parseArgs({
     allowPositionals: true,
     options: {
       interface: { ...text, short: 'i' }, channel: { ...text, short: 'c' }, 'read-only': flag, help: { ...flag, short: 'h' },
-      file: text, saved: text, autoeq: text, by: text, headphones: text, overwrite: flag, activate: flag, yes: flag,
+      file: text, saved: text, autoeq: text, by: text, headphones: text, overwrite: flag, activate: flag, yes: flag, match: flag, to: text,
     },
   });
   if (!cmd || o.help) return HELP;
@@ -58,8 +66,10 @@ async function main() {
     case 'inspect': return amp((a) => a.inspect());
     case 'show': { const p = await amp((a) => a.preset(need('a preset'))); return `Left\n${formatApo(p.left)}\n\nRight\n${formatApo(p.right)}`; }
     case 'write': { const name = need('a preset name'), eq = parseApo((await resolveEq(eqArgs)).apo); return amp((a) => a.write(name, eq, o)); }
-    case 'select': return amp((a) => a.select(need('a preset')));
-    case 'on': case 'off': return amp((a) => a.setEnabled(cmd === 'on'));
+    case 'select': return amp((a) => a.select(need('a preset'), { matchLoudness: o.match }));
+    case 'on': case 'off': return amp((a) => a.setEnabled(cmd === 'on', { matchLoudness: o.match }));
+    case 'volume': return amp(async (a) => (o.to === undefined ? (await a.inspect()).volume : a.setVolume({ to: number(o.to) })));
+    case 'up': case 'down': { const n = number(need('a number of dB')); return amp((a) => a.setVolume({ by: cmd === 'up' ? n : -n })); }
     case 'delete': if (!o.yes) throw new AmpError('Add --yes to confirm'); return amp((a) => a.remove(need('a preset')));
     case 'extra': { const channel = hasEq && parseApo((await resolveEq(eqArgs)).apo); return amp((a) => a.extra(need('a name'), { channel })); }
     case 'backup': return amp((a) => a.backup());

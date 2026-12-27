@@ -7,11 +7,11 @@ const VID = 0x152a, PID = 0x8750, INTERFACE = 2, MIN_FIRMWARE = 0x0239;
 const READ = 0x10, WRITE = 0x20;
 export const CMD = {
   UPLOAD: 0x1120, BLOCK: 0x1106, DELETE: 0x110a, DOWNLOAD: 0x110b, SWITCH: 0x110e, CURRENT: 0x1206,
-  SETTINGS: 0x710c, PEQ_STATE: 0x7132, PREVIEW: 0x7137,
+  SETTINGS: 0x710c, VOLUME: 0x7102, PEQ_STATE: 0x7132, PREVIEW: 0x7137,
 };
 const LIVE_PREAMP = [0x9c01, 0x9c02, 0x9c03, 0x9c04];
 // Everything this driver may ever send. Factory reset (0x710B) and firmware mode (0x712E) are left out on purpose.
-const ALLOWED = new Set([CMD.UPLOAD, CMD.DELETE, CMD.DOWNLOAD, CMD.SWITCH, CMD.SETTINGS, CMD.PEQ_STATE, CMD.PREVIEW, ...LIVE_PREAMP]);
+const ALLOWED = new Set([CMD.UPLOAD, CMD.DELETE, CMD.DOWNLOAD, CMD.SWITCH, CMD.SETTINGS, CMD.VOLUME, CMD.PEQ_STATE, CMD.PREVIEW, ...LIVE_PREAMP]);
 const isLiveBand = (cmd) => cmd >= 0x9101 && cmd <= 0x9b0a && (cmd & 0xff) >= 1 && (cmd & 0xff) <= 10;
 
 const BANDS = 11, BLOCK_WORDS = 78, UPLOAD_WORDS = 74, UNITY = 0x02000000;
@@ -90,6 +90,14 @@ export function liveWords({ left, right }) {
       .forEach((v, k) => words.push([base | (n * 5 + k + 1), v])));
   }
   return words;
+}
+
+/** Volume from the 52 settings words. The register counts steps of attenuation, so 0 is the loudest. */
+export function decodeVolume(words) {
+  const [raw, muted, lineMode, stepMode] = [words[9], words[10], words[19], words[32]];
+  const step = [0.5, 1][stepMode];
+  if (lineMode !== 0 || !step || raw * step > 99) return null; // 1 = fixed-level "DAC" output
+  return { db: raw ? -raw * step : 0, step, min: -99, max: 0, muted: muted === 1 };
 }
 
 const firmwareText = (bcd) => (bcd ? `${(bcd >> 8).toString(16)}.${(bcd & 0xff).toString(16).padStart(2, '0')}` : null);
@@ -202,6 +210,7 @@ export default class ToppingDx5ii extends Amp {
   async _read() {
     // The amp only uploads its presets after a settings read. The EQ switch trails that reply as its own frame.
     const settings = await this.#request([CMD.SETTINGS], { [`${CMD.SETTINGS}:52`]: 1, [`${CMD.PEQ_STATE}:1`]: 1 }, { settle: 60 });
+    const volume = decodeVolume(settings.runs[`${CMD.SETTINGS}:52`][0]);
     const enabled = settings.frames.findLast((f) => f.cmd === CMD.PEQ_STATE).data !== 0;
     const header = `${CMD.BLOCK}:2`, block = `${CMD.BLOCK}:${BLOCK_WORDS}`, current = `${CMD.CURRENT}:1`;
     const want = { [header]: 1, [block]: 1, [current]: 1 };
@@ -210,7 +219,7 @@ export default class ToppingDx5ii extends Amp {
     });
     const preview = await this.#preview();
     return {
-      enabled, active: runs[current][0][0], temporary: preview.active,
+      enabled, active: runs[current][0][0], temporary: preview.active, volume,
       presets: runs[block].map((w, index) => ({ index, ...decodeBlock(w) })),
       details: { firmware: this.firmware },
     };
@@ -237,6 +246,14 @@ export default class ToppingDx5ii extends Amp {
 
   async _setEnabled(on) {
     await this.#send(CMD.PEQ_STATE, on ? 1 : 0, WRITE);
+    await sleep(100);
+  }
+
+  async _setVolume(db, { step }) {
+    const raw = -db / step;
+    // 0 is full volume, so never send anything that isn't exactly the value asked for.
+    if (!Number.isInteger(raw) || raw < 0 || raw * step > 99) throw new AmpError(`Can't set the volume to ${db} dB`);
+    await this.#send(CMD.VOLUME, raw, WRITE);
     await sleep(100);
   }
 

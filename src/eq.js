@@ -82,6 +82,33 @@ export function peakBoost(channel, fs = 48000) {
   return { db: peak, freq: at && Math.round(at) };
 }
 
+/** ITU-R BS.1770 K-weighting at 48 kHz: how much each frequency counts towards perceived loudness. */
+function kWeight(f) {
+  const w = 2 * Math.PI * f / 48000;
+  const mag2 = ([x, y, z]) => (x + y * Math.cos(w) + z * Math.cos(2 * w)) ** 2 + (y * Math.sin(w) + z * Math.sin(2 * w)) ** 2;
+  return mag2([1.53512485958697, -2.69169618940638, 1.19839281085285]) / mag2([1, -1.69065929318241, 0.73248077421585]) *
+    mag2([1, -2, 1]) / mag2([1, -1.99004745483398, 0.99007225036621]);
+}
+
+/**
+ * How much an EQ changes loudness, in dB, preamp included. Assumes pink noise, falling by `tilt`
+ * dB per octave more above 1 kHz because music has less treble than pink noise does.
+ */
+export function loudnessChange({ left, right }, tilt = 1.5) {
+  const change = (c) => {
+    if (!c.enabled) return 1;
+    const on = c.bands.filter((b) => b.enabled);
+    let sum = 0, total = 0;
+    for (let i = 0; i <= 600; i++) {
+      const f = 20 * 1000 ** (i / 600), w = kWeight(f) * 10 ** (-tilt * Math.max(0, Math.log2(f / 1000)) / 10);
+      sum += w * 10 ** ((c.preamp + on.reduce((db, b) => db + bandDb(b, f, 48000), 0)) / 10);
+      total += w;
+    }
+    return sum / total;
+  };
+  return 10 * Math.log10((change(left) + change(right)) / 2);
+}
+
 const HEADROOM_TOLERANCE = 0.2;
 
 /** Problems that make a channel unsafe or impossible to write to an amp with these capabilities. */

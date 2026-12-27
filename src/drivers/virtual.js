@@ -20,18 +20,19 @@ export default class VirtualAmp extends Amp {
   }
 
   static async open(channel = 'default', options) {
-    if (!amps.has(channel)) amps.set(channel, { enabled: false, active: 0, presets: [flat('Flat')] });
+    if (!amps.has(channel)) amps.set(channel, { enabled: false, active: 0, volume: -40, presets: [flat('Flat')] });
     return new VirtualAmp(channel, options);
   }
 
   get s() { return amps.get(this.channel); }
   async _read() {
-    const { enabled, active, presets } = structuredClone(this.s);
-    return { enabled, active, temporary: false, presets: presets.map((p, index) => ({ ...p, index })), details: {} };
+    const { enabled, active, presets, volume } = structuredClone(this.s);
+    return { enabled, active, temporary: false, volume: { db: volume, step: 0.5, min: -99, max: 0, muted: false }, presets: presets.map((p, index) => ({ ...p, index })), details: {} };
   }
   async _create(p) { this.s.presets.push(structuredClone(p)); }
   async _overwrite(i, p) { this.s.presets[i] = { ...structuredClone(p), name: this.s.presets[i].name }; }
   async _select(i) { this.s.active = i; }
   async _setEnabled(on) { this.s.enabled = on; }
+  async _setVolume(db) { this.s.volume = db; }
   async _delete(i, next) { this.s.presets.splice(i, 1); this.s.active = next; }
 }

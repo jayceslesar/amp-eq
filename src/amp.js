@@ -5,14 +5,25 @@
 //   static key, static label, static capabilities
 //   static detect()        -> [{ interface, channel, product, firmware, supported, note }]
 //   static open(channel)   -> instance
-//   _read()                -> { enabled, active, temporary, presets: [{ index, name, left, right }], details }
+//   _read()                -> { enabled, active, temporary, presets: [{ index, name, left, right }], volume, details }
+//                             volume: { db, step, min, max, muted }, or null if the amp can't set it right now
 //   _create(preset), _overwrite(index, preset), _select(index), _setEnabled(on), _delete(index, thenSelect)
+//   _setVolume(db, volume) (only if _read() returns a volume)
 //   _extra(name, args)     (only if capabilities.extras is not empty)
 //   close()
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { AmpError, checkChannel, sameEq } from './eq.js';
+import { AmpError, checkChannel, loudnessChange, sameEq } from './eq.js';
+
+/** Most one call may turn the volume up, so a mistake can't be painfully loud. */
+const MAX_RAISE = 3;
+const maxVolume = () => {
+  const db = Number(process.env.AMP_EQ_MAX_VOLUME ?? -10);
+  if (!Number.isFinite(db)) throw new AmpError('AMP_EQ_MAX_VOLUME must be a number of dB, such as -20');
+  return db;
+};
+const round1 = (n) => Math.round(n * 10) / 10;
 
 export const home = () => process.env.AMP_EQ_HOME ?? join(homedir(), '.amp-eq');
 
@@ -35,6 +46,7 @@ export class Amp {
     return {
       interface: this.key, label: this.constructor.label, channel: this.channel, ...s.details,
       eqEnabled: s.enabled, activePreset: active?.name ?? null, temporaryEq: s.temporary,
+      volume: s.volume && { ...s.volume, limit: Math.min(maxVolume(), s.volume.max) },
       presets: s.presets.map((p) => p.name), freeSlots: this.caps.slots - s.presets.length,
       capabilities: this.caps,
     };
@@ -82,19 +94,36 @@ export class Amp {
     return { written: stored.name, replaced: Boolean(existing), activePreset: after.presets.find((p) => p.index === after.active)?.name, eqEnabled: after.enabled, backup: file };
   }
 
-  async select(name) {
+  /** Switch preset. matchLoudness also moves the volume so both presets sound about equally loud. */
+  async select(name, { matchLoudness = false } = {}) {
     this.#writable();
-    const p = this.#find(await this._read(), name);
-    const s = await this.#select(p.index);
-    return { activePreset: p.name, eqEnabled: s.enabled };
+    const before = await this._read();
+    const p = this.#find(before, name);
+    const { result: s, volume } = await this.#matched(matchLoudness, before, before.enabled ? p : null, () => this.#select(p.index));
+    return { activePreset: p.name, eqEnabled: s.enabled, ...volume };
   }
 
-  async setEnabled(on) {
+  async setEnabled(on, { matchLoudness = false } = {}) {
     this.#writable();
-    await this._setEnabled(on);
-    const { enabled } = await this._read();
-    if (enabled !== on) throw new AmpError(`The amp still reports EQ ${enabled ? 'on' : 'off'}`);
-    return { eqEnabled: enabled };
+    const before = await this._read();
+    const { volume } = await this.#matched(matchLoudness, before, on ? before.presets.find((p) => p.index === before.active) : null, async () => {
+      await this._setEnabled(on);
+      const { enabled } = await this._read();
+      if (enabled !== on) throw new AmpError(`The amp still reports EQ ${enabled ? 'on' : 'off'}`);
+    });
+    return { eqEnabled: on, ...volume };
+  }
+
+  /** Set the volume to { to } dB, or change it by { by } dB. */
+  async setVolume({ to, by }) {
+    this.#writable();
+    if ((to === undefined) === (by === undefined)) throw new AmpError('Give either a volume or a change, not both');
+    const { volume } = await this._read();
+    if (!volume) throw new AmpError('The amp has no adjustable volume right now');
+    const db = to ?? volume.db + by;
+    this.#checkVolume(db, volume);
+    if (db - volume.db > MAX_RAISE + 1e-6) throw new AmpError(`That turns it up ${round1(db - volume.db)} dB. The most at once is ${MAX_RAISE} dB`);
+    return { volumeDb: await this.#applyVolume(db, volume), previousDb: volume.db };
   }
 
   async remove(name) {
@@ -150,6 +179,44 @@ export class Amp {
   }
 
   async close() {}
+
+  /** Make a change to the EQ and, if asked, the volume change that cancels out its effect on loudness. */
+  async #matched(match, before, next, change) {
+    if (!match) return { result: await change(), volume: {} };
+    const v = before.volume;
+    if (!v) throw new AmpError('The amp has no adjustable volume right now, so loudness cannot be matched');
+    if (before.temporary) throw new AmpError('Stop the temporary EQ first: its loudness is unknown');
+    const now = before.enabled ? before.presets.find((p) => p.index === before.active) : null;
+    const exact = (now ? loudnessChange(now) : 0) - (next ? loudnessChange(next) : 0);
+    // Rounded the same way in both directions, so going back and forth doesn't drift.
+    const by = Math.sign(exact) * Math.round(Math.abs(exact) / v.step) * v.step;
+    const target = v.db + by;
+    this.#checkVolume(target, v);
+    // Quieter first, louder last, so it's never briefly too loud.
+    if (by < 0) await this.#applyVolume(target, v);
+    const result = await change();
+    if (by > 0) {
+      const now2 = (await this._read()).volume;
+      if (now2?.db !== v.db) throw new AmpError('Switched, but the volume changed meanwhile, so it was not raised to match');
+      await this.#applyVolume(target, v);
+    }
+    return { result, volume: { volumeDb: target, previousDb: v.db, exactMatchDb: round1(exact) } };
+  }
+
+  #checkVolume(db, v) {
+    if (!Number.isFinite(db)) throw new AmpError('Volume must be a number of dB');
+    const max = Math.min(maxVolume(), v.max);
+    if (db < v.min || (db > max && db > v.db)) throw new AmpError(`${round1(db)} dB is outside ${v.min} to ${max} dB. AMP_EQ_MAX_VOLUME sets the upper limit`);
+  }
+
+  async #applyVolume(db, v) {
+    const rounded = Math.max(v.min, Math.floor(db / v.step + 1e-6) * v.step); // towards quieter
+    if (rounded === v.db) return rounded;
+    await this._setVolume(rounded, v);
+    const after = (await this._read()).volume?.db;
+    if (after !== rounded) throw new AmpError(`Asked for ${rounded} dB but the amp reports ${after} dB`);
+    return rounded;
+  }
 
   #writable() { if (this.readOnly) throw new AmpError('Opened read-only'); }
 

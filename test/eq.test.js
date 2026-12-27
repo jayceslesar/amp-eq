@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkChannel, formatApo, parseApo, peakBoost, sameEq } from '../src/eq.js';
+import { checkChannel, formatApo, loudnessChange, parseApo, peakBoost, sameEq } from '../src/eq.js';
 import { parseIndex } from '../src/autoeq.js';
 import { Library, readDefaults } from '../src/library.js';
 import Dx5ii from '../src/drivers/topping-dx5ii.js';
@@ -63,4 +63,12 @@ test('library saves, protects, shadows defaults and forgets', () => {
 test('reads the AutoEq index', () => {
   assert.deepEqual(parseIndex('# Index\n- [Koss Porta Pro (Yaxi earpads)](./x/over-ear/Koss%20Porta%20Pro%20(Yaxi%20earpads)) by oratory1990\n'),
     [{ name: 'Koss Porta Pro (Yaxi earpads)', path: 'x/over-ear/Koss%20Porta%20Pro%20(Yaxi%20earpads)', source: 'oratory1990' }]);
+});
+
+test('loudness change', () => {
+  const change = (s) => loudnessChange(both(parseApo(s)));
+  assert.ok(Math.abs(change('Preamp: -6 dB\nFilter 1: ON PK Fc 1000 Hz Gain 0 dB Q 1') + 6) < 1e-9);
+  // The same boost counts for less in the deep bass than in the upper mids.
+  assert.ok(change('Filter 1: ON PK Fc 30 Hz Gain 6 dB Q 1') < 0.5);
+  assert.ok(change('Filter 1: ON PK Fc 2000 Hz Gain 6 dB Q 1') > 1);
 });

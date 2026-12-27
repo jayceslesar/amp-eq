@@ -15,6 +15,7 @@ const eq = {
   autoeq: z.string().optional().describe('Exact headphone name from search_headphone_eqs'),
   autoeqSource: z.string().optional().describe('Who measured it, when AutoEq has several'),
 };
+const matchLoudness = z.boolean().default(false).describe('Also adjust the volume so it sounds about as loud as before. Use when the user is comparing EQs');
 const READ = { readOnlyHint: true }, CHANGE = { readOnlyHint: false, destructiveHint: false }, DESTROY = { readOnlyHint: false, destructiveHint: true };
 
 export function createServer() {
@@ -37,7 +38,7 @@ export function createServer() {
   });
 
   tool('list_amps', 'List connected amps, their firmware and whether they are supported. Sends nothing to the amp.', { interface: amp.interface }, READ, (a) => detect(a.interface));
-  tool('inspect_amp', 'EQ on/off, active preset, all presets, free slots, and what this amp supports, including device-specific extras.', amp, READ, (a) => withAmp({ ...a, readOnly: true }, (x) => x.inspect()));
+  tool('inspect_amp', 'EQ on/off, volume, active preset, all presets, free slots, and what this amp supports, including device-specific extras.', amp, READ, (a) => withAmp({ ...a, readOnly: true }, (x) => x.inspect()));
   tool('get_preset', 'Read the filters stored in one preset.', { ...amp, preset: z.string() }, READ, async ({ preset, ...a }) => {
     const p = await withAmp({ ...a, readOnly: true }, (x) => x.preset(preset));
     return { name: p.name, left: formatApo(p.left), right: formatApo(p.right) };
@@ -49,8 +50,9 @@ export function createServer() {
       const channel = parseApo((await resolveEq(e)).apo);
       return withAmp({ interface: i, channel: c }, (x) => x.write(preset, channel, { overwrite, activate }));
     });
-  tool('select_preset', 'Switch the amp to a stored preset. Does not turn EQ on if it is off.', { ...amp, preset: z.string() }, CHANGE, ({ preset, ...a }) => withAmp(a, (x) => x.select(preset)));
-  tool('set_eq_enabled', 'Turn the amp\'s EQ on or off.', { ...amp, enabled: z.boolean() }, CHANGE, ({ enabled, ...a }) => withAmp(a, (x) => x.setEnabled(enabled)));
+  tool('select_preset', 'Switch the amp to a stored preset. Does not turn EQ on if it is off.', { ...amp, preset: z.string(), matchLoudness }, CHANGE, ({ preset, matchLoudness: m, ...a }) => withAmp(a, (x) => x.select(preset, { matchLoudness: m })));
+  tool('set_eq_enabled', 'Turn the amp\'s EQ on or off.', { ...amp, enabled: z.boolean(), matchLoudness }, CHANGE, ({ enabled, matchLoudness: m, ...a }) => withAmp(a, (x) => x.setEnabled(enabled, { matchLoudness: m })));
+  tool('set_volume', 'Set the amp\'s volume, or change it. 0 dB is the loudest. Raises are limited to 3 dB per call. Never repeat calls to get past that unless the user agrees to each one.', { ...amp, to: z.number().max(0).optional().describe('Volume in dB, e.g. -40'), by: z.number().optional().describe('Change in dB, e.g. -2') }, CHANGE, ({ to, by, ...a }) => withAmp(a, (x) => x.setVolume({ to, by })));
   tool('delete_preset', 'Delete a preset from the amp, after backing up. Only when the user asked for that.', { ...amp, preset: z.string() }, DESTROY, ({ preset, ...a }) => withAmp(a, (x) => x.remove(preset)));
   tool('device_extra', 'Use a device-specific feature listed under capabilities.extras by inspect_amp, such as temporary previews.', { ...amp, ...eq, name: z.string() }, CHANGE,
     async ({ name, interface: i, channel: c, ...e }) => {

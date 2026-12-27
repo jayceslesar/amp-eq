@@ -142,3 +142,43 @@ test('backups are never overwritten', async () => {
   await amp.backup();
   assert.equal(readdirSync(dir).length, n + 1);
 });
+
+test('reads and sets volume, within limits', async () => {
+  const { sim, amp } = setup();
+  assert.deepEqual((await amp.inspect()).volume, { db: -40, step: 0.5, min: -99, max: 0, muted: false, limit: -10 });
+  assert.equal((await amp.setVolume({ by: 3 })).volumeDb, -37);
+  assert.equal((await amp.setVolume({ to: -60.2 })).volumeDb, -60.5); // rounds quieter
+  assert.equal(sim.volume, 121);
+  sim.volumes = [];
+  for (const bad of [{ by: 3.5 }, { to: 0 }, { to: NaN }, { by: Infinity }, { to: -120 }, {}, { to: -50, by: 1 }]) await assert.rejects(amp.setVolume(bad), undefined, JSON.stringify(bad));
+  sim.volume = 21;
+  await assert.rejects(amp.setVolume({ by: 1 }), /outside -99 to -10/);
+  assert.deepEqual(sim.volumes, []);
+  sim.volume = 10; // already above the limit: turning down must still work
+  assert.equal((await amp.setVolume({ by: -1 })).volumeDb, -6);
+  sim.lineMode = 1;
+  await assert.rejects(amp.setVolume({ by: -1 }), /no adjustable volume/);
+});
+
+test('uses the 1 dB register scale when the amp does', async () => {
+  const { sim, amp } = setup();
+  Object.assign(sim, { step: 1, volume: 40 });
+  assert.equal((await amp.setVolume({ by: -1.5 })).volumeDb, -42);
+  assert.equal(sim.volume, 42);
+});
+
+test('loudness matching offsets the EQ, in the safe order, without drifting', async () => {
+  const { sim, amp } = setup({}, [{ name: 'Light', left: light, right: light }, { name: 'Full', left: porta, right: porta }]);
+  sim.active = 0;
+  for (let i = 0; i < 3; i++) {
+    assert.equal((await amp.select('Full', { matchLoudness: true })).volumeDb, -37);
+    assert.equal((await amp.select('Light', { matchLoudness: true })).volumeDb, -40);
+  }
+  // Raised only after switching to the quieter preset, lowered before leaving it.
+  assert.deepEqual(sim.volumes.slice(0, 2), [[74, 1], [80, 1]]);
+  assert.equal((await amp.setEnabled(false, { matchLoudness: true })).volumeDb, -43.5);
+  assert.equal((await amp.select('Full', { matchLoudness: true })).volumeDb, -43.5); // EQ is off, so nothing to offset
+  sim.enabled = true; sim.active = 0; sim.volume = 21;
+  await assert.rejects(amp.select('Full', { matchLoudness: true }), /outside/);
+  assert.equal(sim.active, 0);
+});
