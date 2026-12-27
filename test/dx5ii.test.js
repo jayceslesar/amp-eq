@@ -130,6 +130,16 @@ test('preview leaves stored presets alone, even if the amp ignores it', async ()
   await assert.rejects(amp.extra('nope'), /has no "nope"/);
 });
 
+test('low gain is confirmed by reading it back', async () => {
+  const { sim, amp } = setup();
+  assert.equal((await amp.inspect()).headphoneGain, 'high');
+  sim.ignoreGain = true;
+  await assert.rejects(amp.extra('low-gain'), /still on high gain/);
+  sim.ignoreGain = false;
+  assert.deepEqual(await amp.extra('low-gain'), { headphoneGain: 'low' });
+  assert.equal(sim.highGain, 0);
+});
+
 test('overwriting during a preview still lands in the stored preset', async () => {
   const { sim, amp } = setup();
   await amp.extra('preview', { channel: porta });

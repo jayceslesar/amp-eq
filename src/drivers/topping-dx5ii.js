@@ -7,11 +7,11 @@ const VID = 0x152a, PID = 0x8750, INTERFACE = 2, MIN_FIRMWARE = 0x0239;
 const READ = 0x10, WRITE = 0x20;
 export const CMD = {
   UPLOAD: 0x1120, BLOCK: 0x1106, DELETE: 0x110a, DOWNLOAD: 0x110b, SWITCH: 0x110e, CURRENT: 0x1206,
-  SETTINGS: 0x710c, VOLUME: 0x7102, PEQ_STATE: 0x7132, PREVIEW: 0x7137,
+  SETTINGS: 0x710c, VOLUME: 0x7102, GAIN: 0x7117, PEQ_STATE: 0x7132, PREVIEW: 0x7137,
 };
 const LIVE_PREAMP = [0x9c01, 0x9c02, 0x9c03, 0x9c04];
 // Everything this driver may ever send. Factory reset (0x710B) and firmware mode (0x712E) are left out on purpose.
-const ALLOWED = new Set([CMD.UPLOAD, CMD.DELETE, CMD.DOWNLOAD, CMD.SWITCH, CMD.SETTINGS, CMD.VOLUME, CMD.PEQ_STATE, CMD.PREVIEW, ...LIVE_PREAMP]);
+const ALLOWED = new Set([CMD.UPLOAD, CMD.DELETE, CMD.DOWNLOAD, CMD.SWITCH, CMD.SETTINGS, CMD.VOLUME, CMD.GAIN, CMD.PEQ_STATE, CMD.PREVIEW, ...LIVE_PREAMP]);
 const isLiveBand = (cmd) => cmd >= 0x9101 && cmd <= 0x9b0a && (cmd & 0xff) >= 1 && (cmd & 0xff) <= 10;
 
 const BANDS = 11, BLOCK_WORDS = 78, UPLOAD_WORDS = 74, UNITY = 0x02000000;
@@ -113,6 +113,7 @@ export default class ToppingDx5ii extends Amp {
     extras: {
       'preview': { writes: true, description: 'Play an EQ temporarily without storing it. Args: channel (parsed EQ)' },
       'stop-preview': { writes: true, description: 'Go back to the stored preset' },
+      'low-gain': { writes: true, description: 'Set the headphone output to low gain, for sensitive earphones. High gain is louder, so it can only be set on the amp itself' },
     },
   };
 
@@ -210,7 +211,8 @@ export default class ToppingDx5ii extends Amp {
   async _read() {
     // The amp only uploads its presets after a settings read. The EQ switch trails that reply as its own frame.
     const settings = await this.#request([CMD.SETTINGS], { [`${CMD.SETTINGS}:52`]: 1, [`${CMD.PEQ_STATE}:1`]: 1 }, { settle: 60 });
-    const volume = decodeVolume(settings.runs[`${CMD.SETTINGS}:52`][0]);
+    const words = settings.runs[`${CMD.SETTINGS}:52`][0];
+    const volume = decodeVolume(words);
     const enabled = settings.frames.findLast((f) => f.cmd === CMD.PEQ_STATE).data !== 0;
     const header = `${CMD.BLOCK}:2`, block = `${CMD.BLOCK}:${BLOCK_WORDS}`, current = `${CMD.CURRENT}:1`;
     const want = { [header]: 1, [block]: 1, [current]: 1 };
@@ -221,7 +223,7 @@ export default class ToppingDx5ii extends Amp {
     return {
       enabled, active: runs[current][0][0], temporary: preview.active, volume,
       presets: runs[block].map((w, index) => ({ index, ...decodeBlock(w) })),
-      details: { firmware: this.firmware },
+      details: { firmware: this.firmware, headphoneGain: words[13] ? 'high' : 'low' },
     };
   }
 
@@ -264,6 +266,13 @@ export default class ToppingDx5ii extends Amp {
   }
 
   async _extra(name, { channel }) {
+    if (name === 'low-gain') {
+      await this.#send(CMD.GAIN, 0, WRITE);
+      await sleep(150);
+      const { headphoneGain } = (await this._read()).details;
+      if (headphoneGain !== 'low') throw new AmpError('The amp is still on high gain');
+      return { headphoneGain };
+    }
     if (name === 'stop-preview') {
       await this.#leavePreview();
     } else {
