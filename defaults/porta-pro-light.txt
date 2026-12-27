@@ -1,0 +1,6 @@
+# Headphones: Koss Porta Pro
+# Source: Hand-made. Less mid-bass, a little more treble
+Preamp: -3.5 dB
+Filter 1: ON PK Fc 150 Hz Gain -3.0 dB Q 0.70
+Filter 2: ON PK Fc 1900 Hz Gain -1.5 dB Q 2.00
+Filter 3: ON HSC Fc 7000 Hz Gain 3.0 dB Q 0.70

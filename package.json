@@ -1,0 +1,25 @@
+{
+  "name": "amp-eq",
+  "version": "0.1.0",
+  "description": "Inspect, change and reset the parametric EQ in headphone amps and DACs, from a CLI or an MCP client",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "amp-eq": "src/cli.js"
+  },
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "better-sqlite3": "12.8.0",
+    "node-hid": "^3.5.0",
+    "zod": "^4.6.7"
+  }
+}
