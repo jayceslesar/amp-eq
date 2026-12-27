@@ -38,10 +38,11 @@ export class SimDx5ii {
     } else if (cmd === CMD.PEQ_STATE) {
       this.enabled = data !== 0;
     } else if (cmd === CMD.VOLUME) {
-      this.volume = data;
+      if (!this.ignoreVolume) this.volume = data;
       this.volumes = [...(this.volumes ?? []), [data, this.active]];
     } else if (cmd === CMD.GAIN) {
       if (!this.ignoreGain) this.highGain = data;
+      this.volumeAtGain = this.volume;
     } else if (cmd === CMD.DELETE) {
       this.blocks.splice(data, 1);
       this.select(0);

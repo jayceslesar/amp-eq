@@ -18,6 +18,8 @@ const BANDS = 11, BLOCK_WORDS = 78, UPLOAD_WORDS = 74, UNITY = 0x02000000;
 const TYPES = { PK: 1, LP: 2, HP: 3, LS: 4, HS: 5 };
 const TYPE_NAMES = Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [v, k]));
 const SPARE = { enabled: false, type: 'PK', freq: 632, gain: 0, q: 0.707 };
+/** Turned down before switching to high gain, so the jump can't be loud. */
+const GAIN_DROP = 20;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Codec
@@ -113,7 +115,8 @@ export default class ToppingDx5ii extends Amp {
     extras: {
       'preview': { writes: true, description: 'Play an EQ temporarily without storing it. Args: channel (parsed EQ)' },
       'stop-preview': { writes: true, description: 'Go back to the stored preset' },
-      'low-gain': { writes: true, description: 'Set the headphone output to low gain, for sensitive earphones. High gain is louder, so it can only be set on the amp itself' },
+      'low-gain': { writes: true, description: 'Set the headphone output to low gain, for sensitive earphones' },
+      'high-gain': { writes: true, description: `Set the headphone output to high gain, which is louder. Turns the volume down ${GAIN_DROP} dB first. Only when the user asked for it and has no sensitive earphones plugged in` },
     },
   };
 
@@ -265,14 +268,26 @@ export default class ToppingDx5ii extends Amp {
     await this._select(next);
   }
 
-  async _extra(name, { channel }) {
-    if (name === 'low-gain') {
-      await this.#send(CMD.GAIN, 0, WRITE);
+  async #setGain(want) {
+    const before = await this._read();
+    if (before.details.headphoneGain !== want) {
+      if (want === 'high') {
+        const v = before.volume;
+        if (!v) throw new AmpError('The amp has no adjustable volume right now, so high gain could be too loud');
+        const target = Math.max(v.min, v.db - GAIN_DROP);
+        await this._setVolume(target, v);
+        if ((await this._read()).volume?.db !== target) throw new AmpError('The volume did not go down, so the gain was not changed');
+      }
+      await this.#send(CMD.GAIN, want === 'high' ? 1 : 0, WRITE);
       await sleep(150);
-      const { headphoneGain } = (await this._read()).details;
-      if (headphoneGain !== 'low') throw new AmpError('The amp is still on high gain');
-      return { headphoneGain };
     }
+    const { details, volume } = await this._read();
+    if (details.headphoneGain !== want) throw new AmpError(`The amp is still on ${details.headphoneGain} gain`);
+    return { headphoneGain: want, volumeDb: volume?.db ?? null };
+  }
+
+  async _extra(name, { channel }) {
+    if (name === 'low-gain' || name === 'high-gain') return this.#setGain(name === 'high-gain' ? 'high' : 'low');
     if (name === 'stop-preview') {
       await this.#leavePreview();
     } else {

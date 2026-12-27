@@ -136,8 +136,22 @@ test('low gain is confirmed by reading it back', async () => {
   sim.ignoreGain = true;
   await assert.rejects(amp.extra('low-gain'), /still on high gain/);
   sim.ignoreGain = false;
-  assert.deepEqual(await amp.extra('low-gain'), { headphoneGain: 'low' });
+  assert.deepEqual(await amp.extra('low-gain'), { headphoneGain: 'low', volumeDb: -40 });
   assert.equal(sim.highGain, 0);
+});
+
+test('high gain turns the volume down first, or does nothing', async () => {
+  const { sim, amp } = setup();
+  sim.highGain = 0;
+  sim.ignoreVolume = true;
+  await assert.rejects(amp.extra('high-gain'), /volume did not go down/);
+  sim.lineMode = 1;
+  await assert.rejects(amp.extra('high-gain'), /no adjustable volume/);
+  assert.equal(sim.highGain, 0);
+  Object.assign(sim, { ignoreVolume: false, lineMode: 0 });
+  assert.deepEqual(await amp.extra('high-gain'), { headphoneGain: 'high', volumeDb: -60 });
+  assert.equal(sim.volumeAtGain, 120);
+  assert.deepEqual(await amp.extra('high-gain'), { headphoneGain: 'high', volumeDb: -60 });
 });
 
 test('overwriting during a preview still lands in the stored preset', async () => {
