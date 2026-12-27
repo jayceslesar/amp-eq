@@ -4,7 +4,7 @@ Inspect, change and reset the parametric EQ inside headphone amps and DACs, from
 
 The EQ runs on the amp itself, so it works with every app, including ones in exclusive mode.
 
-> **Status: early.** The DX5 II driver passes its tests against a simulated amp, but it has not yet written to a real one. Its protocol comes from [Topping-DX5II-cli](https://github.com/topkie/Topping-DX5II-cli), which was verified on firmware 2.58. Turn the volume down before your first write.
+> **Status: early.** On a real DX5 II (firmware 2.63), reading, backing up, adding a preset, switching presets and turning EQ on all work. Turning EQ off, overwriting, deleting, restoring and previews have only been tested against a simulated amp. The protocol comes from [Topping-DX5II-cli](https://github.com/topkie/Topping-DX5II-cli). Turn the volume down before your first write.
 
 | Interface | Amp | Needs |
 |---|---|---|
