@@ -59,6 +59,14 @@ EQs are plain [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) te
 - **Yours:** saved in SQLite at `~/.amp-eq/library.db`. Set `AMP_EQ_HOME` to move it.
 - **AutoEq:** `search` finds measured EQs for thousands of headphones.
 
+### Rockbox players
+
+```
+node src/cli.js export --saved porta-pro-light --to rockbox > porta-pro-light.cfg
+```
+
+Copy the file to `.rockbox/eqs` on the player, then pick it under Sound Settings > Equalizer > Browse EQ Presets. The format comes from Rockbox's source code and hasn't been tried on a player yet.
+
 ## Safety
 
 - Every write, delete and restore backs up the amp's presets to `~/.amp-eq/backups` first, then reads the result back.

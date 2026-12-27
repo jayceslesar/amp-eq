@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { AmpError, detect, formatApo, parseApo, withAmp } from './index.js';
 import { search } from './autoeq.js';
-import { checkEq, resolveEq, withLibrary } from './tools.js';
+import { checkEq, exportEq, resolveEq, withLibrary } from './tools.js';
 
 const HELP = `amp-eq <command> [options]
 
@@ -26,6 +26,7 @@ Reset
 EQs
   search <headphones>        Search AutoEq
   check <EQ>                 Check an EQ for clipping
+  export <EQ> --to rockbox   Print it as a preset for another player
   library                    List saved EQs
   save <name> <EQ>           Save an EQ  [--headphones <name>] [--overwrite]
   forget <name>
@@ -76,6 +77,7 @@ async function main() {
     case 'restore': return amp((a) => a.restore(need('a backup file')));
     case 'search': return search(need('headphones'));
     case 'check': return checkEq(eqArgs, o.interface);
+    case 'export': return (await exportEq(eqArgs, o.to)).trimEnd();
     case 'library': return withLibrary((l) => l.list().map(({ apo, ...e }) => e));
     case 'save': { const name = need('a name'), e = await resolveEq(eqArgs); return withLibrary((l) => l.save({ name, headphones: o.headphones ?? e.headphones ?? o.autoeq, source: e.source, apo: e.apo }, o)); }
     case 'forget': withLibrary((l) => l.remove(need('a name'))); return `Forgot ${args.join(' ')}`;

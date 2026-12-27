@@ -2,6 +2,14 @@
 import { capabilities, parseApo, checkChannel, AmpError } from './index.js';
 import { fetchEq } from './autoeq.js';
 import { Library } from './library.js';
+import { formatRockbox } from './rockbox.js';
+
+export const EXPORTS = { rockbox: formatRockbox };
+
+export async function exportEq(eq, to) {
+  if (!Object.hasOwn(EXPORTS, to ?? '')) throw new AmpError(`Export to one of: ${Object.keys(EXPORTS).join(', ')}`);
+  return EXPORTS[to](parseApo((await resolveEq(eq)).apo));
+}
 
 export function withLibrary(fn) {
   const lib = new Library();

@@ -3,7 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { detect, formatApo, parseApo, withAmp } from './index.js';
 import { search } from './autoeq.js';
-import { checkEq, resolveEq, withLibrary } from './tools.js';
+import { checkEq, exportEq, EXPORTS, resolveEq, withLibrary } from './tools.js';
 
 const amp = {
   interface: z.string().optional().describe('Driver name from list_amps. Leave out to use the connected amp'),
@@ -65,6 +65,7 @@ export function createServer() {
 
   tool('search_headphone_eqs', 'Search AutoEq for measured headphone EQs.', { headphones: z.string() }, READ, (a) => search(a.headphones));
   tool('check_eq', 'Read an EQ and check it for clipping, without an amp.', eq, READ, async (e) => ({ ...(await checkEq(e)), apo: (await resolveEq(e)).apo }));
+  tool('export_eq', 'Convert an EQ to another player\'s preset format. Rockbox presets are .cfg files that go in .rockbox/eqs on the player.', { ...eq, to: z.enum(Object.keys(EXPORTS)) }, READ, ({ to, ...e }) => exportEq(e, to));
   tool('list_saved_eqs', 'List the user\'s saved EQs and the built-in ones.', {}, READ, () => withLibrary((l) => l.list()));
   tool('save_eq', 'Save an EQ on this computer for later.', { ...eq, name: z.string(), headphones: z.string().optional(), overwrite: z.boolean().default(false) }, CHANGE, async ({ name, headphones, overwrite, ...e }) => {
     const r = await resolveEq(e);

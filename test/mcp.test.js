@@ -22,7 +22,7 @@ test('a real MCP client can go from saved EQ to playing it and back', async () =
     return { error: Boolean(r.isError), body };
   };
   try {
-    assert.equal((await client.listTools()).tools.length, 15);
+    assert.equal((await client.listTools()).tools.length, 16);
     const { body: backup } = await call('backup_amp');
     assert.equal((await call('write_preset', { preset: 'Porta Pro', saved: 'porta-pro-light', activate: true })).body.activePreset, 'Porta Pro');
     assert.match((await call('get_preset', { preset: 'porta pro' })).body.left, /PK Fc 150 Hz Gain -3\.0/);
